@@ -1,2 +1,2 @@
 # ventas_papeleria.R
-GRFICA DE BARRAS DE r
+Gráfica de barras de R que muestra las ventas de una papeleria de lunes a viernes 
