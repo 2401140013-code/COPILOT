@@ -1,1 +1,1 @@
-# COPILOT
+# ventas_papeleria.R
