@@ -1,0 +1,117 @@
+# 1. Cargar los paquetes
+paquetes <- c("shiny", "readxl", "sf", "leaflet")
+faltantes <- setdiff(paquetes, rownames(installed.packages()))
+
+if (length(faltantes) > 0) {
+  install.packages(faltantes, repos = "https://cloud.r-project.org")
+}
+
+library(shiny)
+library(readxl)
+library(sf)
+library(leaflet)
+
+# 2. Buscar el Excel en la carpeta de la app o en la carpeta del proyecto
+rutas_excel <- c("Poblacion_Hidalgo.xlsx", "../Poblacion_Hidalgo.xlsx")
+archivo_excel <- rutas_excel[file.exists(rutas_excel)][1]
+
+if (is.na(archivo_excel)) {
+  stop("Sube Poblacion_Hidalgo.xlsx a la misma carpeta que app.R.")
+}
+
+datos <- read_excel(archivo_excel, sheet = "Municipios")
+
+# 3. Leer el mapa de Hidalgo
+rutas_mapa <- c("hidalgo.geojson", "../hidalgo.geojson")
+archivo_mapa <- rutas_mapa[file.exists(rutas_mapa)][1]
+
+if (is.na(archivo_mapa)) {
+  temporal <- tempfile(fileext = ".geojson")
+  
+  download.file(
+    "https://gaia.inegi.org.mx/wscatgeo/v2/geo/mgem/13",
+    temporal, mode = "wb", quiet = TRUE
+  )
+  
+  mapa <- st_read(temporal, quiet = TRUE)
+  mapa$Clave <- as.character(mapa$cvegeo)
+  mapa <- st_transform(mapa["Clave"], 4326)
+  
+  # Guardar una copia para la próxima vez
+  st_write(mapa, "hidalgo.geojson", quiet = TRUE)
+} else {
+  mapa <- st_read(archivo_mapa, quiet = TRUE)
+}
+
+# 4. Colocar los datos del Excel en el municipio correspondiente
+fila <- match(as.character(mapa$Clave), as.character(datos$Clave))
+stopifnot(nrow(mapa) == 84, !anyNA(fila))
+
+mapa$Municipio <- datos$Municipio[fila]
+mapa$Mujeres <- datos$Mujeres[fila]
+mapa$Hombres <- datos$Hombres[fila]
+mapa$Total <- mapa$Mujeres + mapa$Hombres
+
+# 5. Crear la ficha que se verá dentro del mapa
+numero <- function(x) {
+  format(x, big.mark = ",", scientific = FALSE, trim = TRUE)
+}
+
+fichas <- sprintf(
+  paste0(
+    "<div style='font-size:14px; line-height:1.6;'>",
+    "<strong>%s</strong><br>",
+    "Mujeres: <b>%s</b><br>",
+    "Hombres: <b>%s</b><br>",
+    "Población total: <b>%s</b>",
+    "</div>"
+  ),
+  mapa$Municipio,
+  numero(mapa$Mujeres),
+  numero(mapa$Hombres),
+  numero(mapa$Total)
+)
+
+# 6. Diseñar la pantalla
+ui <- fluidPage(
+  titlePanel("Mujeres y hombres en los municipios de Hidalgo"),
+  p("Pasa el cursor sobre un municipio o haz clic para ver sus cifras. ",
+    "Datos ficticios para la práctica."),
+  leafletOutput("mapa_hidalgo", height = "75vh")
+)
+
+# 7. Dibujar el mapa interactivo
+server <- function(input, output, session) {
+  
+  output$mapa_hidalgo <- renderLeaflet({
+    
+    colores <- colorNumeric(
+      palette = c("#F3E8FA", "#BD95D5", "#8455A6", "#492568"),
+      domain = mapa$Total
+    )
+    
+    leaflet(mapa) |>
+      addPolygons(
+        fillColor = ~colores(Total),
+        fillOpacity = 0.9,
+        color = "white",
+        weight = 1,
+        label = lapply(fichas, htmltools::HTML),
+        popup = fichas,
+        highlightOptions = highlightOptions(
+          color = "#42204F",
+          weight = 3,
+          bringToFront = TRUE
+        )
+      ) |>
+      addLegend(
+        position = "bottomright",
+        pal = colores,
+        values = ~Total,
+        title = "Población total",
+        opacity = 0.9
+      )
+  })
+}
+
+shinyApp(ui = ui, server = server)
